@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.annotations.VisibleForTesting;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -196,38 +197,16 @@ public class SearchMetadataTool implements McpTool {
     String entityType = stringParam(params, "entityType", null);
     String index = resolveIndex(entityType);
 
-    int size = 10;
-    if (params.containsKey("size")) {
-      Object limitObj = params.get("size");
-      if (limitObj instanceof Number number) {
-        size = number.intValue();
-      } else if (limitObj instanceof String string) {
-        try {
-          size = Integer.parseInt(string);
-        } catch (NumberFormatException e) {
-          size = 10;
-        }
-      }
-    }
+    int size = pageArgument(params, "size", 10);
+    int from =
+        PageCursor.decodeExact(stringParam(params, "cursor", null))
+            .filter(PageCursor.Cursor::isOffset)
+            .map(PageCursor.Cursor::offset)
+            .orElseGet(() -> pageArgument(params, "from", 0));
 
-    int from = 0;
-    if (params.containsKey("from")) {
-      Object limitObj = params.get("from");
-      if (limitObj instanceof Number number) {
-        from = number.intValue();
-      } else if (limitObj instanceof String string) {
-        try {
-          from = Integer.parseInt(string);
-        } catch (NumberFormatException e) {
-          from = 0;
-        }
-      }
+    if (size < 0) {
+      throw new IllegalArgumentException("'size' must be non-negative; use 0 to count matches.");
     }
-    Optional<PageCursor.Cursor> cursor = PageCursor.decode(stringParam(params, "cursor", null));
-    if (cursor.isPresent() && cursor.get().isOffset()) {
-      from = cursor.get().offset();
-    }
-
     size = Math.min(size, 50);
     requireWithinResultWindow(from);
     // The engine refuses from + size past its result window, so the last page is shortened.
@@ -540,12 +519,31 @@ public class SearchMetadataTool implements McpTool {
     return value instanceof Number number ? number.intValue() : 0;
   }
 
+  private static int pageArgument(Map<String, Object> params, String key, int fallback) {
+    Object value = params.get(key);
+    int result = fallback;
+    try {
+      if (value instanceof Number number) {
+        result = new BigDecimal(number.toString()).intValueExact();
+      } else if (value instanceof String text && text.matches("[+-]?\\p{javaDigit}+")) {
+        result = Integer.parseInt(text);
+      }
+    } catch (ArithmeticException | NumberFormatException ex) {
+      throw new IllegalArgumentException(
+          "'" + key + "' must be a non-negative 32-bit integer.", ex);
+    }
+    return result;
+  }
+
   /**
    * Past the engine's result window a request fails, or comes back empty and reads as no matches.
    * Naming the limit tells the caller to narrow the query instead of paging on.
    * ADR:2026-11-05-search-metadata-counts-exactly-and-pages-within-the-result-window
    */
   private static void requireWithinResultWindow(int from) {
+    if (from < 0) {
+      throw new IllegalArgumentException("'from' must be non-negative.");
+    }
     if (from >= MAX_RESULT_HITS) {
       throw new IllegalArgumentException(
           String.format(
