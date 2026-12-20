@@ -130,3 +130,5 @@ CREATE INDEX IF NOT EXISTS ai_registry_skill_name_index ON ai_registry_skill_ent
 CREATE INDEX IF NOT EXISTS ai_registry_skill_deleted_index ON ai_registry_skill_entity(deleted);
 
 COMMENT ON TABLE ai_registry_skill_entity IS 'AI Registry Skill entities';
+
+ALTER TABLE change_revision ADD COLUMN IF NOT EXISTS stagingBot VARCHAR(256);

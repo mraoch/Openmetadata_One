@@ -614,7 +614,7 @@ public class CreateTask implements TaskListener {
                 aboutRef,
                 resolvedWorkflowDefinitionId,
                 workflowInstanceId,
-                reviewsChangeRequest(delegateTask) ? updatedBy : null)
+                changeRequestId(delegateTask))
             : List.of();
     Object priorApprovalPayload = oldestPayload(priorApprovals);
     if (existingTask != null) {
@@ -907,18 +907,13 @@ public class CreateTask implements TaskListener {
   void supersedePriorApprovalTask(
       DelegateTask delegateTask, TaskRepository taskRepository, Task current, LifecycleMove move) {
     if (current.getCategory() == TaskCategory.Approval && !reviewsStaleRevision(delegateTask)) {
-      // A change request's review keeps one live approval per (entity, workflow, requester): a
-      // new held edit supersedes only the same requester's prior review, so other requesters'
-      // reviews survive. Every other run keeps the entity-level supersede (requesterToMatch =
-      // null).
-      String requesterToMatch = reviewsChangeRequest(delegateTask) ? current.getUpdatedBy() : null;
       for (Task prior :
           findPriorOpenApprovals(
               taskRepository,
               current.getAbout(),
               current.getWorkflowDefinitionId(),
               current.getWorkflowInstanceId(),
-              requesterToMatch)) {
+              changeRequestId(delegateTask))) {
         if (decidesSameMove(prior, move)) {
           supersedeQuietly(
               inferWorkflowDefinitionRef(delegateTask),
@@ -955,7 +950,7 @@ public class CreateTask implements TaskListener {
       EntityReference about,
       UUID currentWorkflowDefinitionId,
       UUID currentWorkflowInstanceId,
-      String requesterToMatch) {
+      UUID requestToMatch) {
     List<Task> priors = List.of();
     if (about != null) {
       try {
@@ -965,7 +960,7 @@ public class CreateTask implements TaskListener {
                     about,
                     currentWorkflowDefinitionId,
                     currentWorkflowInstanceId,
-                    requesterToMatch)
+                    requestToMatch)
                 .sorted(OLDEST_FIRST)
                 .toList();
       } catch (Exception e) {
@@ -1043,7 +1038,7 @@ public class CreateTask implements TaskListener {
       EntityReference about,
       UUID workflowDefinitionId,
       UUID workflowInstanceId,
-      String requesterToMatch) {
+      UUID requestToMatch) {
     return taskRepository
         .listNonTerminalTasksByEntityAndCategory(
             about.getFullyQualifiedName(), TaskCategory.Approval)
@@ -1056,7 +1051,7 @@ public class CreateTask implements TaskListener {
         .filter(
             prior ->
                 isSupersedablePriorApprovalTask(
-                    prior, workflowDefinitionId, workflowInstanceId, requesterToMatch));
+                    prior, workflowDefinitionId, workflowInstanceId, requestToMatch));
   }
 
   /**
@@ -1085,7 +1080,7 @@ public class CreateTask implements TaskListener {
       Task prior,
       UUID currentWorkflowDefinitionId,
       UUID currentWorkflowInstanceId,
-      String requesterToMatch) {
+      UUID requestToMatch) {
     return prior != null
         && currentWorkflowInstanceId != null
         && currentWorkflowDefinitionId != null
@@ -1094,7 +1089,9 @@ public class CreateTask implements TaskListener {
         && prior.getResolution() == null
         && !prior.getWorkflowInstanceId().equals(currentWorkflowInstanceId)
         && currentWorkflowDefinitionId.equals(resolvePriorWorkflowDefinitionId(prior))
-        && (requesterToMatch == null || requesterToMatch.equals(prior.getUpdatedBy()));
+        && Objects.equals(
+            requestToMatch == null ? null : requestToMatch.toString(),
+            ChangeRequestTasks.changeRequestId(prior));
   }
 
   /**
@@ -1696,7 +1693,13 @@ public class CreateTask implements TaskListener {
   }
 
   private static boolean reviewsChangeRequest(DelegateTask delegateTask) {
-    return ChangeRequestRun.from(new WorkflowVariableHandler(delegateTask)).isPresent();
+    return changeRequestId(delegateTask) != null;
+  }
+
+  private static UUID changeRequestId(DelegateTask delegateTask) {
+    return ChangeRequestRun.from(new WorkflowVariableHandler(delegateTask))
+        .map(ChangeRequestRun::changeRequestId)
+        .orElse(null);
   }
 
   /** The pending revision a change-request run reviews, or null for any other run. */

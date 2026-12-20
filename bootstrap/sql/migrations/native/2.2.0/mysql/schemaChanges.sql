@@ -166,3 +166,19 @@ CREATE TABLE IF NOT EXISTS ai_registry_skill_entity (
     INDEX name_index (name),
     INDEX deleted_index (deleted)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI Registry Skill entities';
+
+SET @change_revision_staging_bot_ddl = (
+  SELECT IF(
+    EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = DATABASE()
+        AND table_name = 'change_revision'
+        AND column_name = 'stagingBot'
+    ),
+    'SELECT 1',
+    'ALTER TABLE change_revision ADD COLUMN stagingBot VARCHAR(256) DEFAULT NULL'
+  )
+);
+PREPARE change_revision_staging_bot_stmt FROM @change_revision_staging_bot_ddl;
+EXECUTE change_revision_staging_bot_stmt;
+DEALLOCATE PREPARE change_revision_staging_bot_stmt;

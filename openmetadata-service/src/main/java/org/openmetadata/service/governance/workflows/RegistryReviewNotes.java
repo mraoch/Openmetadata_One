@@ -21,8 +21,8 @@ import org.openmetadata.schema.type.TaskComment;
 import org.openmetadata.schema.utils.JsonUtils;
 import org.openmetadata.service.Entity;
 import org.openmetadata.service.exception.PreconditionFailedException;
-import org.openmetadata.service.governance.approval.ChangeRequestKeys;
 import org.openmetadata.service.governance.approval.ChangeRequestRun;
+import org.openmetadata.service.governance.approval.ChangeRequestService;
 import org.openmetadata.service.jdbi3.EntityRepository;
 import org.openmetadata.service.security.ChangeActor;
 import org.openmetadata.service.util.EntityETag;
@@ -72,10 +72,8 @@ public final class RegistryReviewNotes {
       result = new PatchResponse<>(Status.OK, asset, ENTITY_NO_CHANGE);
     } else {
       final ChangeRequest held =
-          Entity.getCollectionDAO()
-              .changeRequestDAO()
-              .findByActiveInterceptKeyForUpdate(
-                  ChangeRequestKeys.activeInterceptKey(id, request.actor().userName()));
+          ChangeRequestService.findPendingForWriterForUpdate(
+              id, request.actor().userName(), request.actor().impersonatedBy());
       if (held != null && read(held.getId()) != null) {
         result = new PatchResponse<>(Status.ACCEPTED, asset, ENTITY_NO_CHANGE, held.getId());
       } else {
