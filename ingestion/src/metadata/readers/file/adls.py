@@ -33,8 +33,18 @@ def return_azure_storage_options(config_source: AzureConfig) -> dict[str, str]:
     We are not adding the `account_name` since it is added in the path.
     If we pass it here as well we'll get an error reading the data:
       "got multiple values for argument 'account_name'"
+
+    Mirroring ``AzureClient.create_client``, the service-principal fields
+    (``tenantId`` / ``clientId`` / ``clientSecret``) are only forwarded when
+    all three are set. Any partial set returns ``{}`` so adlfs falls back to
+    its own credential resolution (e.g. ``DefaultAzureCredential``) for
+    managed-identity / ``accountName``-only configurations, instead of
+    receiving an unusable partial credential set.
     """
     connection_args = config_source.securityConfig
+    if not (connection_args and connection_args.tenantId and connection_args.clientId and connection_args.clientSecret):
+        return {}
+
     return {
         "tenant_id": connection_args.tenantId,
         "client_id": connection_args.clientId,
